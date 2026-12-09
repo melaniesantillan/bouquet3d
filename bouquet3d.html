@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>bouquet3d</title>
+  <style>
+    :root {
+      --bg-outer: #0b0c10;
+      --term-bg: rgba(16, 18, 24, 0.94);
+      --term-header: #262932;
+      --term-border: rgba(255, 255, 255, 0.1);
+      --text-muted: #9aa0a6;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 20% 15%, rgba(168, 85, 247, 0.14), transparent 45%),
+        radial-gradient(circle at 80% 75%, rgba(236, 72, 153, 0.12), transparent 50%),
+        var(--bg-outer);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+      color: #e6edf3;
+      padding: 16px;
+      overflow-x: hidden;
+    }
+
+    .terminal-window {
+      width: min(960px, 100%);
+      border-radius: 12px;
+      background: var(--term-bg);
+      border: 1px solid var(--term-border);
+      box-shadow:
+        0 28px 80px rgba(0, 0, 0, 0.75),
+        0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+      overflow: hidden;
+      backdrop-filter: blur(18px);
+    }
+
+    .terminal-bar {
+      height: 36px;
+      background: linear-gradient(180deg, #2d313c 0%, var(--term-header) 100%);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      border-bottom: 1px solid rgba(0, 0, 0, 0.45);
+      user-select: none;
+    }
+
+    .traffic-lights {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .dot.red { background: #ff5f56; }
+    .dot.yellow { background: #ffbd2e; }
+    .dot.green { background: #27c93f; }
+
+    .terminal-title {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: #d0d6dc;
+      letter-spacing: 0.2px;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .terminal-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn {
+      background: rgba(255, 255, 255, 0.08);
+      color: #d8dee9;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 6px;
+      padding: 3px 9px;
+      font-size: 11px;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn:hover {
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .terminal-body {
+      padding: 14px 18px 18px;
+      overflow-x: auto;
+    }
+
+    .prompt-line {
+      font-family: "JetBrains Mono", "Fira Code", "SF Mono", Menlo, Monaco, Consolas, monospace;
+      font-size: clamp(11px, 1.5vw, 13.5px);
+      line-height: 1.4;
+      color: #9cdcfe;
+      margin-bottom: 8px;
+      white-space: pre;
+    }
+
+    .prompt-user {
+      color: #4ec9b0;
+    }
+
+    .prompt-cmd {
+      color: #f3f4f6;
+    }
+
+    #ascii-canvas {
+      font-family: "JetBrains Mono", "Fira Code", "SF Mono", Menlo, Monaco, Consolas, monospace;
+      font-size: clamp(7px, 1.05vw, 11.5px);
+      line-height: 1.05;
+      letter-spacing: 0.04em;
+      white-space: pre;
+      display: block;
+      width: fit-content;
+      margin: 0 auto;
+      user-select: none;
+    }
+
+    .caption {
+      margin-top: 12px;
+      font-size: 12px;
+      color: var(--text-muted);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="terminal-window">
+    <div class="terminal-bar">
+      <div class="traffic-lights">
+        <span class="dot red"></span>
+        <span class="dot yellow"></span>
+        <span class="dot green"></span>
+      </div>
+      <div class="terminal-title">Desktop — Python bouquet3d.py — 126×46</div>
+      <div class="terminal-actions">
+        <button class="btn" id="toggle-motion" type="button">Pause</button>
+        <button class="btn" id="reseed-btn" type="button">New Seed</button>
+      </div>
+    </div>
+
+    <div class="terminal-body">
+      <div class="prompt-line"><span class="prompt-user">user@MacBook-Pro Desktop %</span> <span class="prompt-cmd">python3 bouquet3d.py</span></div>
+      <pre id="ascii-canvas" aria-label="Animated ASCII flower bouquet"></pre>
+    </div>
+  </div>
+  <p class="caption">Move cursor near the bouquet to gently sway the flowers and leaves.</p>
+
+  <script>
+    const COLS = 126;
+    const ROWS = 46;
+
+    const canvasEl = document.getElementById("ascii-canvas");
+    const toggleBtn = document.getElementById("toggle-motion");
+    const reseedBtn = document.getElementById("reseed-btn");
+
+    let paused = false;
+    let seed = 1337;
+    let pointerX = 0;
+    let pointerActive = false;
+
+    function mulberry32(a) {
+      return function () {
+        let t = (a += 0x6d2b79f5);
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function escapeHtml(ch) {
+      if (ch === "&") return "&amp;";
+      if (ch === "<") return "&lt;";
+      if (ch === ">") return "&gt;";
+      return ch;
+    }
+
+    // Flower definitions: [cx, cy, radiusX, radiusY, petals, palette, style]
+    const FLOWERS = [
+      { cx: 43, cy: 11, rx: 10.5, ry: 5.5, petals: 10, colors: ["#ff4d6d", "#ff758f", "#c9184a", "#ffb3c1"], center: "#ffd166", style: "rose" },
+      { cx: 63, cy: 9.5, rx: 11.5, ry: 6.0, petals: 12, colors: ["#ff2a55", "#ff595e", "#e63946", "#ff9ebb"], center: "#ffbe0b", style: "bloom" },
+      { cx: 83, cy: 11.5, rx: 10.0, ry: 5.2, petals: 9,  colors: ["#ff595e", "#ff7b00", "#ff924c", "#ffd166"], center: "#fff3b0", style: "rose" },
+      { cx: 31, cy: 16.5, rx: 9.5,  ry: 4.8, petals: 14, colors: ["#ffca3a", "#ffd166", "#f77f00", "#ffe66d"], center: "#b5651d", style: "daisy" },
+      { cx: 53, cy: 15.5, rx: 10.5, ry: 5.0, petals: 11, colors: ["#c77dff", "#e0aaff", "#9d4edd", "#f3c4fb"], center: "#ffd166", style: "bloom" },
+      { cx: 74, cy: 16.0, rx: 10.5, ry: 5.0, petals: 14, colors: ["#f8f9fa", "#e9ecef", "#a8dadc", "#ffd6e0"], center: "#ffb703", style: "daisy" },
+      { cx: 95, cy: 16.5, rx: 9.5,  ry: 4.8, petals: 10, colors: ["#ff9e00", "#ffbd00", "#ff5400", "#ffe169"], center: "#7209b7", style: "bloom" }
+    ];
+
+    // Green leaves fanning behind & around stems
+    const LEAVES = [
+      { x0: 62, y0: 27, x1: 24, y1: 21, spread: 2.3 },
+      { x0: 62, y0: 28, x1: 33, y1: 24, spread: 2.0 },
+      { x0: 63, y0: 29, x1: 44, y1: 25, spread: 1.8 },
+      { x0: 64, y0: 29, x1: 82, y1: 25, spread: 1.8 },
+      { x0: 65, y0: 28, x1: 93, y1: 24, spread: 2.0 },
+      { x0: 65, y0: 27, x1: 102, y1: 21, spread: 2.3 }
+    ];
+
+    function buildFrame(timeSec) {
+      const rand = mulberry32(seed);
+      const gridChar = Array.from({ length: ROWS }, () => Array(COLS).fill(" "));
+      const gridColor = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+
+      const swayBase = Math.sin(timeSec * 1.4) * 1.3 + (pointerActive ? pointerX * 2.2 : 0);
+
+      function put(x, y, ch, color) {
+        const ix = Math.round(x);
+        const iy = Math.round(y);
+        if (ix >= 0 && ix < COLS && iy >= 0 && iy < ROWS) {
+          gridChar[iy][ix] = ch;
+          gridColor[iy][ix] = color;
+        }
+      }
+
+      // 1. Subtle background sparkles / depth particles
+      const sparkleChars = [".", "*", "+", "·"];
+      const sparkleColors = ["#4b5563", "#64748b", "#94a3b8", "#f472b6", "#facc15"];
+      for (let i = 0; i < 65; i++) {
+        const sx = rand() * COLS;
+        const sy = rand() * ROWS;
+        const twinkle = Math.sin(timeSec * 2.5 + i * 1.7);
+        if (twinkle > 0.35) {
+          put(
+            sx + Math.sin(timeSec + i) * 0.6,
+            sy,
+            sparkleChars[i % sparkleChars.length],
+            sparkleColors[i % sparkleColors.length]
+          );
+        }
+      }
+
+      // 2. Stems connecting flowers down into the bouquet tie & wrapping
+      const tieX = 63 + swayBase * 0.35;
+      const tieY = 31;
+
+      for (const f of FLOWERS) {
+        const fSway = swayBase * (1.0 - f.cy / 45);
+        const fx = f.cx + fSway;
+        const fy = f.cy + 1.5;
+        const steps = 28;
+        for (let s = 0; s <= steps; s++) {
+          const t = s / steps;
+          const curve = Math.sin(t * Math.PI) * ((f.cx - 63) * 0.14);
+          const x = fx + (tieX - fx) * t + curve;
+          const y = fy + (tieY - fy) * t;
+          const stemChars = ["|", "/", "\\", ":"];
+          const dx = (tieX - fx) + curve * Math.cos(t * Math.PI) * Math.PI;
+          let ch = "|";
+          if (dx > 2.5) ch = "\\";
+          else if (dx < -2.5) ch = "/";
+          else if (s % 4 === 0) ch = stemChars[s % stemChars.length];
+          const greenShade = t < 0.5 ? "#22c55e" : "#16a34a";
+          put(x, y, ch, greenShade);
+        }
+      }
+
+      // 3. Wide ASCII leaves
+      const leafChars = ["=", "-", "~", "/", "\\", "*", "+"];
+      const leafGreens = ["#22c55e", "#4ade80", "#16a34a", "#86efac"];
+      for (let lIdx = 0; lIdx < LEAVES.length; lIdx++) {
+        const lf = LEAVES[lIdx];
+        const lSway = swayBase * 0.65;
+        const x0 = lf.x0 + lSway * 0.5;
+        const x1 = lf.x1 + lSway;
+        const steps = 24;
+        for (let s = 0; s <= steps; s++) {
+          const t = s / steps;
+          const ribX = x0 + (x1 - x0) * t;
+          const ribY = lf.y0 + (lf.y1 - lf.y0) * t - Math.sin(t * Math.PI) * 1.4;
+          const halfWidth = Math.sin(t * Math.PI) * lf.spread;
+          for (let w = -halfWidth; w <= halfWidth; w += 0.65) {
+            const edgeFactor = Math.abs(w) / (halfWidth + 0.01);
+            const ch = edgeFactor > 0.72 ? (x1 < x0 ? "/" : "\\") : leafChars[(s + Math.abs(Math.round(w * 3))) % 3];
+            const col = edgeFactor > 0.65 ? "#4ade80" : leafGreens[(lIdx + s) % leafGreens.length];
+            put(ribX, ribY + w * 0.65, ch, col);
+          }
+        }
+      }
+
+      // 4. Bouquet cone / paper wrapping at bottom
+      const wrapTopY = 27.5;
+      const wrapBotY = 42.5;
+      const wrapTopLeft = 43 + swayBase * 0.5;
+      const wrapTopRight = 83 + swayBase * 0.5;
+      const wrapBotX = 63 + swayBase * 0.2;
+
+      for (let y = wrapTopY; y <= wrapBotY; y += 0.65) {
+        const t = (y - wrapTopY) / (wrapBotY - wrapTopY);
+        const leftX = wrapTopLeft + (wrapBotX - wrapTopLeft) * Math.pow(t, 0.88);
+        const rightX = wrapTopRight + (wrapBotX - wrapTopRight) * Math.pow(t, 0.88);
+        const rowWidth = rightX - leftX;
+
+        if (rowWidth > 1.5) {
+          for (let x = leftX; x <= rightX; x += 0.75) {
+            const normX = (x - leftX) / rowWidth;
+            const fold = Math.sin(normX * Math.PI * 5 + t * 2.5);
+            let ch = "-";
+            if (Math.abs(x - leftX) < 0.85) ch = "/";
+            else if (Math.abs(x - rightX) < 0.85) ch = "\\";
+            else if (fold > 0.55) ch = "=";
+            else if (fold < -0.55) ch = "~";
+            else if ((Math.round(x) + Math.round(y)) % 7 === 0) ch = ":";
+
+            const shade = fold > 0.4 ? "#f1f5f9" : fold < -0.4 ? "#94a3b8" : "#cbd5e1";
+            put(x, y, ch, shade);
+          }
+        }
+      }
+
+      // Ribbon / bow around the bouquet waist
+      const bowY = 31.2;
+      for (let dx = -9; dx <= 9; dx += 0.8) {
+        const wave = Math.sin(dx * 0.45 + timeSec * 2) * 0.45;
+        put(tieX + dx, bowY + wave, Math.abs(dx) < 1.5 ? "#" : "=", "#f472b6");
+      }
+      // Ribbon tails
+      for (let s = 0; s < 7; s++) {
+        put(tieX - 1.5 - s * 0.65, bowY + 0.8 + s * 0.75, "/", "#fb7185");
+        put(tieX + 1.5 + s * 0.65, bowY + 0.8 + s * 0.75, "\\", "#fb7185");
+      }
+
+      // Stem base extending slightly below wrap
+      for (let y = wrapBotY + 0.5; y < ROWS - 1.2; y += 0.8) {
+        put(wrapBotX, y, "|", "#16a34a");
+      }
+
+      // 5. Lush 3D-styled ASCII flowers at top
+      const petalGlyphs = ["*", "@", "#", "%", "&", "+", "o", "0", "~", "="];
+      for (let fIdx = 0; fIdx < FLOWERS.length; fIdx++) {
+        const f = FLOWERS[fIdx];
+        const fSway = swayBase * (1.05 - f.cy / 42);
+        const cx = f.cx + fSway;
+        const cy = f.cy + Math.sin(timeSec * 1.9 + fIdx * 1.1) * 0.45;
+
+        // Outer petals radiating outward
+        const rayCount = f.petals * 12;
+        for (let i = 0; i < rayCount; i++) {
+          const angle = (i / rayCount) * Math.PI * 2 + timeSec * 0.18 * (fIdx % 2 === 0 ? 1 : -1);
+          const lobe = 0.68 + 0.34 * Math.abs(Math.sin(angle * (f.petals / 2)));
+          const rScale = lobe * (0.75 + 0.25 * rand());
+
+          const px = cx + Math.cos(angle) * f.rx * rScale;
+          const py = cy + Math.sin(angle) * f.ry * rScale;
+
+          const colorIdx = Math.floor((Math.abs(Math.sin(angle * 3 + fIdx)) * f.colors.length)) % f.colors.length;
+          const glyphIdx = (i + fIdx * 3) % petalGlyphs.length;
+          let ch = petalGlyphs[glyphIdx];
+
+          if (f.style === "daisy" && lobe > 0.88) {
+            ch = Math.abs(Math.cos(angle)) > 0.75 ? "=" : (Math.abs(Math.sin(angle)) > 0.75 ? "|" : "*");
+          } else if (f.style === "rose" && rScale < 0.55) {
+            ch = "@";
+          }
+
+          put(px, py, ch, f.colors[colorIdx]);
+        }
+
+        // Inner flower core / center
+        const coreRx = f.rx * 0.26;
+        const coreRy = f.ry * 0.26;
+        for (let oy = -coreRy; oy <= coreRy; oy += 0.6) {
+          for (let ox = -coreRx; ox <= coreRx; ox += 0.6) {
+            if ((ox * ox) / (coreRx * coreRx + 0.1) + (oy * oy) / (coreRy * coreRy + 0.1) <= 1.0) {
+              const coreCh = Math.abs(ox) + Math.abs(oy) < coreRx * 0.7 ? "@" : "*";
+              put(cx + ox, cy + oy, coreCh, f.center);
+            }
+          }
+        }
+      }
+
+      // 6. Render spans grouped by consecutive color for fast DOM updates
+      let html = "";
+      for (let y = 0; y < ROWS; y++) {
+        let rowHtml = "";
+        let runColor = null;
+        let runText = "";
+
+        const flushRun = () => {
+          if (!runText) return;
+          if (runColor) {
+            rowHtml += `<span style="color:${runColor}">${runText}</span>`;
+          } else {
+            rowHtml += runText;
+          }
+          runText = "";
+        };
+
+        for (let x = 0; x < COLS; x++) {
+          const ch = escapeHtml(gridChar[y][x]);
+          const col = gridColor[y][x];
+          if (col !== runColor) {
+            flushRun();
+            runColor = col;
+          }
+          runText += ch;
+        }
+        flushRun();
+        html += rowHtml + (y < ROWS - 1 ? "\n" : "");
+      }
+
+      canvasEl.innerHTML = html;
+    }
+
+    document.querySelector(".terminal-body").addEventListener("mousemove", (e) => {
+      const rect = e.currentTarget.getBoundingClientRect();
+      pointerX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointerActive = true;
+    });
+
+    document.querySelector(".terminal-body").addEventListener("mouseleave", () => {
+      pointerActive = false;
+      pointerX = 0;
+    });
+
+    toggleBtn.addEventListener("click", () => {
+      paused = !paused;
+      toggleBtn.textContent = paused ? "Resume" : "Pause";
+    });
+
+    reseedBtn.addEventListener("click", () => {
+      seed = Math.floor(Math.random() * 100000) + 1;
+    });
+
+    let startTime = performance.now();
+    function loop(now) {
+      const elapsedSec = (now - startTime) / 1000;
+      if (!paused) {
+        buildFrame(elapsedSec);
+      }
+      requestAnimationFrame(loop);
+    }
+
+    buildFrame(0);
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
